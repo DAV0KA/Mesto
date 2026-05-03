@@ -6,7 +6,15 @@
   Из index.js не допускается что то экспортировать
 */
 
-import { initialCards } from "./cards.js";
+// import { initialCards } from "./cards.js";
+import {
+  getUserInfo,
+  setUserInfo,
+  getCardList,
+  setUserAvatar,
+  addNewCard,
+  deleteCardApi
+} from "./components/api.js";
 import { createCardElement, deleteCard, likeCard } from "./components/card.js";
 import { openModalWindow, closeModalWindow, setCloseModalWindowEventListeners } from "./components/modal.js";
 import { enableValidation, clearValidation } from "./components/validation.js";
@@ -38,6 +46,13 @@ const avatarFormModalWindow = document.querySelector(".popup_type_edit-avatar");
 const avatarForm = avatarFormModalWindow.querySelector(".popup__form");
 const avatarInput = avatarForm.querySelector(".popup__input");
 
+const confirmDeletePopup = document.querySelector(".popup_type_remove-card");
+const confirmDeleteForm = confirmDeletePopup.querySelector(".popup__form");
+
+let userId;
+let cardToDelete = null;
+let cardToDeleteId = null;
+
 const validationSettings = {
   formSelector: ".popup__form",
   inputSelector: ".popup__input",
@@ -56,35 +71,90 @@ const handlePreviewPicture = ({ name, link }) => {
 
 const handleProfileFormSubmit = (evt) => {
   evt.preventDefault();
-  profileTitle.textContent = profileTitleInput.value;
-  profileDescription.textContent = profileDescriptionInput.value;
-  closeModalWindow(profileFormModalWindow);
+
+  const submitButton = evt.submitter;
+  submitButton.textContent = "Сохранение...";
+
+  setUserInfo({
+    name: profileTitleInput.value,
+    about: profileDescriptionInput.value,
+  })
+    .then((userData) => {
+      profileTitle.textContent = userData.name;
+      profileDescription.textContent = userData.about;
+      closeModalWindow(profileFormModalWindow);
+    })
+    .catch(console.log)
+    .finally(() => {
+      submitButton.textContent = "Сохранить";
+    });
 };
 
 const handleAvatarFromSubmit = (evt) => {
   evt.preventDefault();
-  profileAvatar.style.backgroundImage = `url(${avatarInput.value})`;
-  closeModalWindow(avatarFormModalWindow);
+
+  const submitButton = evt.submitter;
+  submitButton.textContent = "Сохранение...";
+
+  setUserAvatar(avatarInput.value)
+    .then((userData) => {
+      profileAvatar.style.backgroundImage = `url(${userData.avatar})`;
+      closeModalWindow(avatarFormModalWindow);
+    })
+    .catch(console.log)
+    .finally(() => {
+      submitButton.textContent = "Сохранить";
+    });
 };
 
 const handleCardFormSubmit = (evt) => {
   evt.preventDefault();
-  placesWrap.prepend(
-    createCardElement(
-      {
-        name: cardNameInput.value,
-        link: cardLinkInput.value,
-      },
-      {
+
+  const submitButton = evt.submitter;
+  submitButton.textContent = "Создание...";
+
+  addNewCard({
+    name: cardNameInput.value,
+    link: cardLinkInput.value,
+  })
+    .then((cardData) => {
+      const newCard = createCardElement(cardData, {
+        userId,
         onPreviewPicture: handlePreviewPicture,
         onLikeIcon: likeCard,
-        onDeleteCard: deleteCard,
-      }
-    )
-  );
+        onDeleteCard: handleDeleteCard,
+      });
 
-  closeModalWindow(cardFormModalWindow);
+      placesWrap.prepend(newCard);
+      closeModalWindow(cardFormModalWindow);
+      cardForm.reset();
+    })
+    .catch(console.log)
+    .finally(() => {
+      submitButton.textContent = "Создать";
+    });
 };
+
+const handleDeleteCard = (cardElement, cardId) => {
+  cardToDelete = cardElement;
+  cardToDeleteId = cardId;
+
+  openModalWindow(confirmDeletePopup);
+};
+
+confirmDeleteForm.addEventListener("submit", (evt) => {
+  evt.preventDefault();
+
+  deleteCardApi(cardToDeleteId)
+    .then(() => {
+      cardToDelete.remove();
+      closeModalWindow(confirmDeletePopup);
+
+      cardToDelete = null;
+      cardToDeleteId = null;
+    })
+    .catch(console.log);
+});
 
 enableValidation(validationSettings);
 
@@ -116,15 +186,36 @@ openCardFormButton.addEventListener("click", () => {
 });
 
 // отображение карточек
-initialCards.forEach((data) => {
-  placesWrap.append(
-    createCardElement(data, {
-      onPreviewPicture: handlePreviewPicture,
-      onLikeIcon: likeCard,
-      onDeleteCard: deleteCard,
-    })
-  );
-});
+// initialCards.forEach((data) => {
+//   placesWrap.append(
+//     createCardElement(data, {
+//       onPreviewPicture: handlePreviewPicture,
+//       onLikeIcon: likeCard,
+//       onDeleteCard: deleteCard,
+//     })
+//   );
+// });
+
+Promise.all([getUserInfo(), getCardList()])
+  .then(([userData, cards]) => {
+    userId = userData._id;
+
+    profileTitle.textContent = userData.name;
+    profileDescription.textContent = userData.about;
+    profileAvatar.style.backgroundImage = `url(${userData.avatar})`;
+
+    cards.forEach((card) => {
+      const cardElement = createCardElement(card, {
+        userId,
+        onPreviewPicture: handlePreviewPicture,
+        onLikeIcon: likeCard,
+        onDeleteCard: handleDeleteCard,
+      });
+
+      placesWrap.append(cardElement);
+    });
+  })
+  .catch(console.log);
 
 //настраиваем обработчики закрытия попапов
 const allPopups = document.querySelectorAll(".popup");
