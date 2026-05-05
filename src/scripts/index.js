@@ -13,9 +13,10 @@ import {
   getCardList,
   setUserAvatar,
   addNewCard,
-  deleteCardApi
+  deleteCardApi,
+  changeLikeCardStatus
 } from "./components/api.js";
-import { createCardElement, deleteCard, likeCard } from "./components/card.js";
+import { createCardElement } from "./components/card.js";
 import { openModalWindow, closeModalWindow, setCloseModalWindowEventListeners } from "./components/modal.js";
 import { enableValidation, clearValidation } from "./components/validation.js";
 
@@ -48,6 +49,19 @@ const avatarInput = avatarForm.querySelector(".popup__input");
 
 const confirmDeletePopup = document.querySelector(".popup_type_remove-card");
 const confirmDeleteForm = confirmDeletePopup.querySelector(".popup__form");
+
+
+const cardInfoModalWindow = document.querySelector(".popup_type_info");
+const cardInfoDefinitionList = cardInfoModalWindow.querySelector(".popup__info");
+const cardInfoUsersList = cardInfoModalWindow.querySelector(".popup__list");
+
+const infoDefinitionTemplate = document
+  .getElementById("popup-info-definition-template")
+  .content.firstElementChild;
+
+const infoUserTemplate = document
+  .getElementById("popup-info-user-preview-template")
+  .content.firstElementChild;
 
 let userId;
 let cardToDelete = null;
@@ -84,7 +98,7 @@ const handleProfileFormSubmit = (evt) => {
       profileDescription.textContent = userData.about;
       closeModalWindow(profileFormModalWindow);
     })
-    .catch(console.log)
+    .catch((err) => console.error(err))
     .finally(() => {
       submitButton.textContent = "Сохранить";
     });
@@ -101,7 +115,7 @@ const handleAvatarFromSubmit = (evt) => {
       profileAvatar.style.backgroundImage = `url(${userData.avatar})`;
       closeModalWindow(avatarFormModalWindow);
     })
-    .catch(console.log)
+    .catch((err) => console.error(err))
     .finally(() => {
       submitButton.textContent = "Сохранить";
     });
@@ -123,13 +137,14 @@ const handleCardFormSubmit = (evt) => {
         onPreviewPicture: handlePreviewPicture,
         onLikeIcon: likeCard,
         onDeleteCard: handleDeleteCard,
+        onInfoClick: handleInfoClick,
       });
 
       placesWrap.prepend(newCard);
       closeModalWindow(cardFormModalWindow);
       cardForm.reset();
     })
-    .catch(console.log)
+    .catch((err) => console.error(err))
     .finally(() => {
       submitButton.textContent = "Создать";
     });
@@ -142,8 +157,76 @@ const handleDeleteCard = (cardElement, cardId) => {
   openModalWindow(confirmDeletePopup);
 };
 
+const likeCard = (cardId, likeButton, likeCount) => {
+  const isLiked = likeButton.classList.contains("card__like-button_is-active");
+
+  changeLikeCardStatus(cardId, isLiked)
+    .then((updatedCard) => {
+      likeCount.textContent = updatedCard.likes.length;
+
+      if (updatedCard.likes.some((user) => user._id === userId)) {
+        likeButton.classList.add("card__like-button_is-active");
+      } else {
+        likeButton.classList.remove("card__like-button_is-active");
+      }
+    })
+    .catch((err) => console.error(err));
+};
+
+const formatDate = (date) =>
+  date.toLocaleDateString("ru-RU", {
+    year: "numeric",
+    month: "long",
+    day: "numeric",
+  });
+
+const createInfoString = (title, value) => {
+  const element = infoDefinitionTemplate.cloneNode(true);
+  element.querySelector(".popup__info-term").textContent = title;
+  element.querySelector(".popup__info-description").textContent = value;
+  return element;
+};
+
+const createUserPreview = (user) => {
+  const element = infoUserTemplate.cloneNode(true);
+  element.textContent = user.name;
+  element.title = user.name;
+  element.style.backgroundImage = `url(${user.avatar})`;
+  return element;
+};
+
+const handleInfoClick = (cardId) => {
+  getCardList()
+    .then((cards) => {
+      const cardData = cards.find((card) => card._id === cardId);
+
+      cardInfoDefinitionList.innerHTML = "";
+      cardInfoUsersList.innerHTML = "";
+
+      cardInfoDefinitionList.append(
+        createInfoString("Название:", cardData.name),
+        createInfoString("Автор:", cardData.owner.name),
+        createInfoString(
+          "Дата создания:",
+          formatDate(new Date(cardData.createdAt))
+        ),
+        createInfoString("Количество лайков:", cardData.likes.length)
+      );
+
+      cardData.likes.forEach((user) => {
+        cardInfoUsersList.append(createUserPreview(user));
+      });
+
+      openModalWindow(cardInfoModalWindow);
+    })
+    .catch((err) => console.error(err));
+};
+
 confirmDeleteForm.addEventListener("submit", (evt) => {
   evt.preventDefault();
+
+  const submitButton = evt.submitter;
+  submitButton.textContent = "Удаление...";
 
   deleteCardApi(cardToDeleteId)
     .then(() => {
@@ -153,7 +236,10 @@ confirmDeleteForm.addEventListener("submit", (evt) => {
       cardToDelete = null;
       cardToDeleteId = null;
     })
-    .catch(console.log);
+    .catch((err) => console.error(err))
+    .finally(() => {
+      submitButton.textContent = "Да";
+    });
 });
 
 enableValidation(validationSettings);
@@ -185,17 +271,6 @@ openCardFormButton.addEventListener("click", () => {
   openModalWindow(cardFormModalWindow);
 });
 
-// отображение карточек
-// initialCards.forEach((data) => {
-//   placesWrap.append(
-//     createCardElement(data, {
-//       onPreviewPicture: handlePreviewPicture,
-//       onLikeIcon: likeCard,
-//       onDeleteCard: deleteCard,
-//     })
-//   );
-// });
-
 Promise.all([getUserInfo(), getCardList()])
   .then(([userData, cards]) => {
     userId = userData._id;
@@ -210,12 +285,13 @@ Promise.all([getUserInfo(), getCardList()])
         onPreviewPicture: handlePreviewPicture,
         onLikeIcon: likeCard,
         onDeleteCard: handleDeleteCard,
+        onInfoClick: handleInfoClick,
       });
 
       placesWrap.append(cardElement);
     });
   })
-  .catch(console.log);
+  .catch((err) => console.error(err));
 
 //настраиваем обработчики закрытия попапов
 const allPopups = document.querySelectorAll(".popup");
